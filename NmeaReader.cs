@@ -7,7 +7,7 @@ namespace GamepadSpeedController
     /// <summary>
     /// NMEA 0183 解析器，用于 GPS 模块（u-blox NEO-6M / 7N / M8N 等，带 EEPROM 的 APM 兼容模块）。
     ///
-    /// 硬件接线（GPS 模块 → USB-TTL 转换器，与 ELRS 同一套接线方式）：
+    /// 硬件接线（GPS 模块 → USB-TTL 转换器）：
     ///   GPS.TX  ────  USB-TTL 的 RX（TX/RX 交叉！）
     ///   GPS.RX  ────  USB-TTL 的 TX（只读定位数据时可不接）
     ///   GPS.VCC ────  3.3V（数据手册 VCC 规格 2.7~3.6V，典型 3.0V）
@@ -70,7 +70,7 @@ namespace GamepadSpeedController
         private readonly byte[] _rawRing = new byte[512];
         private int _rawWritePos;
 
-        /// <summary>启动初期还没收到任何句子时不判失联（与 CrsfReader 一致的语义）。</summary>
+        /// <summary>启动初期还没收到任何句子时不判失联（与其它串口读数的语义一致）。</summary>
         public bool IsLinkLost
         {
             get

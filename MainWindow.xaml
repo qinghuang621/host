@@ -24,15 +24,17 @@
                 <TextBlock x:Name="TxtStatus" Text="未连接" Foreground="Gray" VerticalAlignment="Center" Margin="16,0,0,0"/>
                 <Button x:Name="BtnAttitude3D" Content="姿态3D" Width="72" Margin="16,0,0,0"
                         Click="BtnAttitude3D_Click" Background="LightSteelBlue"/>
-                <Button x:Name="BtnElrs" Content="ELRS 手柄" Width="84" Margin="8,0,0,0"
-                        Click="BtnElrs_Click" Background="LightSteelBlue"
-                        ToolTip="打开 ELRS 接收机（Pocket 遥控器）控制窗口"/>
+                <!-- GPS 定位窗口入口暂时停用
                 <Button x:Name="BtnGps" Content="GPS 定位" Width="84" Margin="8,0,0,0"
                         Click="BtnGps_Click" Background="LightSteelBlue"
                         ToolTip="打开 GPS（NEO-6M/M8N）定位数据窗口"/>
+                -->
                 <Button x:Name="BtnAds" Content="负压传感" Width="84" Margin="8,0,0,0"
                         Click="BtnAds_Click" Background="LightSteelBlue"
                         ToolTip="打开 ADS1256 采集卡窗口（0x01A8 只读区：4 路电压/原始码/压力曲线）"/>
+                <Button x:Name="BtnNeo" Content="Neo 数传" Width="84" Margin="8,0,0,0"
+                        Click="BtnNeo_Click" Background="LightSteelBlue"
+                        ToolTip="打开 Neo 视觉定位数传窗口（5Hz 遥测：位置/yaw/行程/置信度）"/>
             </WrapPanel>
         </GroupBox>
 
@@ -42,6 +44,9 @@
                 <Button x:Name="BtnEnable" Content="使能电机" Width="100" Click="BtnEnable_Click" Background="LightGray"/>
                 <Button x:Name="BtnEStop" Content="紧急停止" Width="90" Margin="12,0,0,0"
                         Background="#FFD65555" Foreground="White" FontWeight="Bold" Click="BtnEStop_Click"/>
+                <Button x:Name="BtnClearErr" Content="清错复位" Width="90" Margin="12,0,0,0"
+                        Background="#FFFFE0B2" Click="BtnClearErr_Click"
+                        ToolTip="给四路电机发清错命令（0x0004~0x0007，内部做 0→1→0 上升沿）。清完电机回到失能态，需重新使能；过温/过压要先等条件消失"/>
                 <TextBlock x:Name="TxtEnableState" Text="状态：失能" Foreground="Gray" VerticalAlignment="Center" Margin="20,0,0,0"/>
             </StackPanel>
         </GroupBox>
@@ -152,8 +157,6 @@
                             <ComboBox x:Name="CbGear" Width="80" Margin="8,0,0,0" SelectionChanged="CbGear_SelectionChanged"/>
                             <CheckBox x:Name="ChkPadEnable" Content="启用 XInput" VerticalAlignment="Center" Margin="20,0,0,0"
                                       Checked="ChkPadEnable_Checked" Unchecked="ChkPadEnable_Unchecked"/>
-                            <TextBlock Text="(ELRS 已移至独立窗口，点顶部「ELRS 手柄」)" Foreground="Gray"
-                                       VerticalAlignment="Center" Margin="12,0,0,0" FontSize="11"/>
                         </StackPanel>
                     </GroupBox>
 

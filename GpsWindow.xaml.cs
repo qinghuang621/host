@@ -10,7 +10,7 @@ namespace GamepadSpeedController
     /// <summary>
     /// GPS 定位（NEO-6M / 7N / M8N 等 NMEA 0183 模块）的独立窗口。
     ///
-    /// 与 ElrsWindow 的区别：GPS 是**只读传感器**，不参与电机控制，也不通过 Modbus 下发任何东西，
+    /// 与手动页 / 手柄页的区别：GPS 是**只读传感器**，不参与电机控制，也不通过 Modbus 下发任何东西，
     /// 因此不需要宿主接口注入。端口也不做 COM 号冲突限制（可能只接一个适配器）；
     /// 若端口被主串口实际占用，SerialPort.Open 会抛异常并由错误处理统一提示。
     ///
@@ -97,7 +97,7 @@ namespace GamepadSpeedController
 
         /// <summary>
         /// GPS 轮询循环：GPS 通常 1Hz 输出、9600 baud，100ms tick 足够（每次约 100 字节）。
-        /// 与 ELRS 的 5ms tick 不同 —— 没必要高频空转，且低频能显著降低 USB 占用。
+        /// 没必要高频空转，低频能显著降低 USB 占用。
         /// </summary>
         private void GpsPollLoop(CancellationToken token)
         {

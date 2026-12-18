@@ -13,6 +13,12 @@ namespace GamepadSpeedController
     {
         private const byte SlaveId = 1;
         private const ushort RegEnable   = 0x0000;
+        /* 电机 1~4 清错（接口文档.md §5.1）。
+         * 🔴 固件是**纯上升沿**触发：只有 0 → 非 0 才发一帧 CAN 清错命令
+         *    （0x201~0x204，FF FF FF FF FF FF FF FB），且发完**不清零寄存器**。
+         *    ⇒ 连续两次写 1 只有第一次有效；必须先写回 0 才有下一次边沿。
+         *    ClearMotorErrors() 内部固定做 0→1→0，调用方只需点一次。 */
+        private const ushort RegClearErr = 0x0004;
         private const ushort RegMotorVel = 0x000A;
         /* 车体速度命令块的**起始地址**（协议地址 20 = 0x0014）。
          * ⚠️ 命名说明：0x0014 在固件里是 **VY_HI**（前后轴），不是 VX_HI。
@@ -148,6 +154,26 @@ namespace GamepadSpeedController
         {
             ushort v = (ushort)(enabled ? 1 : 0);
             WriteMultipleRegisters(RegEnable, new ushort[] { v, v, v, v });
+        }
+
+        /// <summary>
+        /// 给四路电机发清错命令（0x0004~0x0007，接口文档.md §5.1）。
+        ///
+        /// 🔴 固件只在**上升沿**（0 → 非 0）发一帧 CAN 清错，且发完不清零寄存器，
+        /// 所以这里固定做 `0 → 1 → 0`：既保证产生一次边沿，也把寄存器留在 0，
+        /// 让下一次调用仍能触发。中间留 15 ms，确保 ModbusTask（约 10 ms 一轮）
+        /// 能看到每个中间值。
+        ///
+        /// ⚠️ 清错只是清标志 + 让电机回到**失能**；过温/过压/欠压这类保护是实时检测的，
+        /// 条件没消失时会立刻重新置位 —— 调用方应先确认温度/电压已恢复。
+        /// </summary>
+        public void ClearMotorErrors()
+        {
+            WriteMultipleRegisters(RegClearErr, new ushort[] { 0, 0, 0, 0 });
+            Thread.Sleep(15);
+            WriteMultipleRegisters(RegClearErr, new ushort[] { 1, 1, 1, 1 });
+            Thread.Sleep(15);
+            WriteMultipleRegisters(RegClearErr, new ushort[] { 0, 0, 0, 0 });
         }
 
         public void EmergencyStop()

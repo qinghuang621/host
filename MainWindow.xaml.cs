@@ -14,7 +14,7 @@ using SharpDX.XInput;
 
 namespace GamepadSpeedController
 {
-    public partial class MainWindow : Window, IElrsHost
+    public partial class MainWindow : Window
     {
         private ModbusClient? _mb;
         private bool _connected;
@@ -28,11 +28,9 @@ namespace GamepadSpeedController
         // 姿态3D可视化窗口（按需打开；关闭后置 null）
         private AttitudeWindow? _attitudeWindow;
 
-        // ELRS 手柄窗口（按需打开；关闭后置 null）
-        private ElrsWindow? _elrsWindow;
-
         // GPS 定位窗口（按需打开；关闭后置 null）
-        private GpsWindow? _gpsWindow;
+        // private GpsWindow? _gpsWindow;   // GPS 窗口入口暂时停用
+        private NeoWindow? _neoWindow;
 
         // 负压传感窗口（ADS1256；数据由 CommLoop 推送，窗口本身不开线程）
         private AdsWindow? _adsWindow;
@@ -66,8 +64,6 @@ namespace GamepadSpeedController
             // 手柄档位
             CbGear.ItemsSource = new[] { "慢速", "中速", "快速" };
             CbGear.SelectedIndex = 1;
-
-            // ELRS 端口下拉已移至 ElrsWindow，主窗口不再管理
 
             // 尝试检测手柄
             DetectGamepad();
@@ -120,11 +116,6 @@ namespace GamepadSpeedController
             }
             ChkHeartbeat.IsChecked = false;
         }
-
-        // ========== ELRS 接收机（CRSF）已迁移至 ElrsWindow ==========
-        // 启用/停用/链路自检/轮询循环/失联保护全部在 ElrsWindow.xaml.cs
-        // MainWindow 通过 IElrsHost 接口向 ElrsWindow 暴露：速度命令缓冲、急停、使能切换、档位同步。
-        // 见本文件末尾 IElrsHost 实现，以及 BtnElrs_Click 打开窗口。
 
         private void CbGear_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
         {
@@ -241,6 +232,56 @@ namespace GamepadSpeedController
             }
         }
 
+        /// <summary>
+        /// 清错复位（0x0004~0x0007）。
+        /// 顺序：先失能 → 清错 → 回读四路状态写日志。
+        /// 固件的边沿语义见 ModbusClient.ClearMotorErrors()：内部固定 0→1→0。
+        ///
+        /// ⚠️ 清错只清标志，不解除保护。过温（0xB/0xC）要先等温度降到阈值以下，
+        /// 过压/欠压要先让电源恢复，否则清完一使能就立刻重新置位。
+        /// </summary>
+        private void BtnClearErr_Click(object sender, RoutedEventArgs e)
+        {
+            if (_mb == null || !_connected)
+            {
+                MessageBox.Show("请先连接串口。", "清错复位",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            try
+            {
+                // ① 先失能：带载清错后重新使能有冲击；且固件清错后本来就会回到失能，
+                //    先把界面状态对齐，避免"显示已使能、实际已失能"。
+                if (_motorsEnabled)
+                {
+                    _mb.SetMotorsEnabled(false);
+                    SetEnableState(false);
+                    Thread.Sleep(30);
+                }
+
+                // ② 清错：内部 0 → 1 → 0，保证产生一次上升沿
+                _mb.ClearMotorErrors();
+                OnDebugLog("清错命令已发送：0x0004~0x0007（四路电机）");
+
+                // ③ 回读：给电机响应 CAN 的时间，把四路结果写进日志
+                Thread.Sleep(120);
+                var states = _mb.ReadMotorStates();
+                var sb = new StringBuilder("清错后状态：");
+                for (int i = 0; i < states.Length; i++)
+                    sb.Append($"M{i + 1}={MotorStatus(states[i].Err).Text}"
+                            + $"({states[i].TempRotor}℃/{states[i].TempMos}℃) ");
+                OnDebugLog(sb.ToString());
+
+                SetStatus("清错完成（电机已失能）", true);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"清错失败：{ex.Message}", "错误",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
         private void DoEStop()
         {
             if (_mb == null) return;
@@ -250,8 +291,6 @@ namespace GamepadSpeedController
                 ChkHeartbeat.IsChecked = false;
                 ChkPadEnable.IsChecked = false;
                 _padEnabled = false;
-                // 同步停用 ELRS（ELRS 已移至独立窗口；急停时中断其轮询，避免心跳被下一帧复活）
-                _elrsWindow?.DisableElrs();
                 _mb.EmergencyStop();
                 SetEnableState(false);
                 SetStatus("已紧急停止", false);
@@ -317,36 +356,37 @@ namespace GamepadSpeedController
             }
         }
 
-        // ========== ELRS 手柄窗口 ==========
+        // ========== GPS 定位窗口（暂时停用，恢复时取消注释） ==========
+        //
+        // private void BtnGps_Click(object sender, RoutedEventArgs e)
+        // {
+        //     if (_gpsWindow == null || !_gpsWindow.IsLoaded)
+        //     {
+        //         // GPS 是只读传感器，不参与电机控制，独立窗口无需宿主接口注入
+        //         _gpsWindow = new GpsWindow { Owner = this };
+        //         _gpsWindow.Closed += (_, _) => _gpsWindow = null;
+        //         _gpsWindow.Show();
+        //     }
+        //     else
+        //     {
+        //         _gpsWindow.Activate();
+        //     }
+        // }
 
-        private void BtnElrs_Click(object sender, RoutedEventArgs e)
+        // ========== Neo 数传窗口（视觉定位遥测） ==========
+
+        private void BtnNeo_Click(object sender, RoutedEventArgs e)
         {
-            if (_elrsWindow == null || !_elrsWindow.IsLoaded)
+            if (_neoWindow == null || !_neoWindow.IsLoaded)
             {
-                _elrsWindow = new ElrsWindow { Owner = this, Host = this };
-                _elrsWindow.Closed += (_, _) => _elrsWindow = null;
-                _elrsWindow.Show();
+                // Neo 数传是只读遥测，不参与电机控制，独立窗口无需宿主接口注入
+                _neoWindow = new NeoWindow { Owner = this };
+                _neoWindow.Closed += (_, _) => _neoWindow = null;
+                _neoWindow.Show();
             }
             else
             {
-                _elrsWindow.Activate();
-            }
-        }
-
-        // ========== GPS 定位窗口 ==========
-
-        private void BtnGps_Click(object sender, RoutedEventArgs e)
-        {
-            if (_gpsWindow == null || !_gpsWindow.IsLoaded)
-            {
-                // GPS 是只读传感器，不参与电机控制，独立窗口无需宿主接口注入
-                _gpsWindow = new GpsWindow { Owner = this };
-                _gpsWindow.Closed += (_, _) => _gpsWindow = null;
-                _gpsWindow.Show();
-            }
-            else
-            {
-                _gpsWindow.Activate();
+                _neoWindow.Activate();
             }
         }
 
@@ -366,52 +406,6 @@ namespace GamepadSpeedController
                 _adsWindow.Activate();
             }
         }
-
-        // ========== IElrsHost 实现（供 ElrsWindow 调用） ==========
-
-        public bool IsModbusConnected => _connected;
-        public bool IsMotorsEnabled => _motorsEnabled;
-        public SpeedGear CurrentGear => _gear;
-
-        public void SetVelocity(float vx, float vy, float wz)
-        {
-            lock (_cmdLock) { _cmdVx = vx; _cmdVy = vy; _cmdWz = wz; _cmdHeartbeat = true; }
-        }
-
-        public void OnElrsEnabled()
-        {
-            // 与 XInput 互斥：启用 ELRS 时关闭 XInput 手柄
-            if (ChkPadEnable.IsChecked == true) ChkPadEnable.IsChecked = false;
-            // 启用 ELRS 时自动开启心跳（C 板速度命令 500ms 无更新归零）
-            lock (_cmdLock) { _cmdHeartbeat = true; }
-            ChkHeartbeat.IsChecked = true;
-        }
-
-        public void OnElrsDisabled()
-        {
-            // ELRS 停用时清零速度命令 + 关心跳
-            lock (_cmdLock) { _cmdVx = 0; _cmdVy = 0; _cmdWz = 0; _cmdHeartbeat = false; }
-            ChkHeartbeat.IsChecked = false;
-        }
-
-        public void TriggerEStop() => DoEStop();
-        public void TriggerEnableToggle() => DoEnableToggle();
-
-        public void SetGear(SpeedGear gear)
-        {
-            // ELRS CH5 自动同步：只更新，不标记覆盖
-            _gear = gear;
-            CbGear.SelectedIndex = (int)gear;
-        }
-
-        public void OverrideGear(SpeedGear gear)
-        {
-            // ElrsWindow 手动覆盖：更新 MainWindow 档位 + 禁止 CH5 自动覆盖
-            _gear = gear;
-            CbGear.SelectedIndex = (int)gear;
-        }
-
-        public void Log(string msg) => OnDebugLog(msg);
 
         // ========== 单一通信线程 ==========
 
@@ -442,7 +436,6 @@ namespace GamepadSpeedController
                 {
                     PollGamepad();
                 }
-                // ⚠️ ELRS 已移到独立线程 CrsfPollLoop，不在 CommLoop 里 PollCrsf()
 
                 bool shouldSend = false;
                 float vx = 0, vy = 0, wz = 0;
@@ -626,8 +619,6 @@ namespace GamepadSpeedController
                 TxtPadWz.Text = wz.ToString("F2");
             }));
         }
-
-        // ELRS 轮询循环已移至 ElrsWindow.CrsfPollLoop（独立窗口 + 独立后台线程）
 
         // ========== UI 更新 ==========
 
